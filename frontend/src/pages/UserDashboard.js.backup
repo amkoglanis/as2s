@@ -1,0 +1,511 @@
+import React, { useState, useEffect } from 'react';
+import { toast } from 'sonner';
+import axios from 'axios';
+import { API, getAuthHeaders } from '@/App';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { LogOut, Wallet, ShoppingCart, TrendingUp, FileText, DollarSign, Loader2 } from 'lucide-react';
+
+const UserDashboard = ({ user, logout, setUser }) => {
+  const [accounts, setAccounts] = useState([]);
+  const [purchasedAccounts, setPurchasedAccounts] = useState([]);
+  const [campaigns, setCampaigns] = useState([]);
+  const [paymentRequests, setPaymentRequests] = useState([]);
+  const [paymentSettings, setPaymentSettings] = useState(null);
+  const [showAdModal, setShowAdModal] = useState(false);
+  const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [selectedAccount, setSelectedAccount] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  const [adForm, setAdForm] = useState({
+    campaign_type: 'website',
+    budget: '',
+    target_url: '',
+    whatsapp_number: '',
+    ad_title: '',
+    ad_description: '',
+    target_audience: ''
+  });
+
+  const [paymentAmount, setPaymentAmount] = useState('');
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const loadData = async () => {
+    try {
+      const [accountsRes, purchasedRes, campaignsRes, paymentsRes, settingsRes] = await Promise.all([
+        axios.get(`${API}/accounts/available`, { headers: getAuthHeaders() }),
+        axios.get(`${API}/accounts/purchased`, { headers: getAuthHeaders() }),
+        axios.get(`${API}/campaigns/my`, { headers: getAuthHeaders() }),
+        axios.get(`${API}/payment/my-requests`, { headers: getAuthHeaders() }),
+        axios.get(`${API}/payment/settings`)
+      ]);
+      setAccounts(accountsRes.data);
+      setPurchasedAccounts(purchasedRes.data);
+      setCampaigns(campaignsRes.data);
+      setPaymentRequests(paymentsRes.data);
+      setPaymentSettings(settingsRes.data);
+
+      // Refresh user balance
+      const userRes = await axios.get(`${API}/auth/me`, { headers: getAuthHeaders() });
+      setUser(userRes.data);
+    } catch (error) {
+      toast.error('İçerik yüklenirken hata oluştu');
+    }
+  };
+
+  const purchaseAccount = async (accountId) => {
+    if (!window.confirm('Bu hesabı satın almak istediğinizden emin misiniz?')) return;
+    setLoading(true);
+    try {
+      await axios.post(`${API}/accounts/purchase/${accountId}`, {}, { headers: getAuthHeaders() });
+      toast.success('Hesap başarıyla satın alındı!');
+      loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Satın alma başarısız');
+    }
+    setLoading(false);
+  };
+
+  const createAdCampaign = async () => {
+    if (!selectedAccount) return;
+    setLoading(true);
+    try {
+      await axios.post(`${API}/campaigns/create`, {
+        ...adForm,
+        account_id: selectedAccount.id,
+        budget: parseFloat(adForm.budget)
+      }, { headers: getAuthHeaders() });
+      toast.success('Reklam talebiniz alındı. Onay bekleniyor.');
+      setShowAdModal(false);
+      setAdForm({
+        campaign_type: 'website',
+        budget: '',
+        target_url: '',
+        whatsapp_number: '',
+        ad_title: '',
+        ad_description: '',
+        target_audience: ''
+      });
+      loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Reklam oluşturma başarısız');
+    }
+    setLoading(false);
+  };
+
+  const createPaymentRequest = async () => {
+    if (parseFloat(paymentAmount) < 50) {
+      toast.error('Minimum 50 USDT yükleme yapabilirsiniz');
+      return;
+    }
+    setLoading(true);
+    try {
+      await axios.post(`${API}/payment/request`, {
+        amount_usdt: parseFloat(paymentAmount)
+      }, { headers: getAuthHeaders() });
+      toast.success('Ödeme talebiniz alındı!');
+      setShowPaymentModal(false);
+      setPaymentAmount('');
+      loadData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Ödeme talebi oluşturulam adı');
+    }
+    setLoading(false);
+  };
+
+  const getStatusBadge = (status) => {
+    const variants = {
+      pending: { label: 'Onay Bekliyor', className: 'bg-yellow-500/20 text-yellow-500' },
+      approved: { label: 'Onaylandı', className: 'bg-green-500/20 text-green-500' },
+      active: { label: 'Aktif', className: 'bg-blue-500/20 text-blue-500' },
+      rejected: { label: 'Reddedildi', className: 'bg-red-500/20 text-red-500' }
+    };
+    const variant = variants[status] || variants.pending;
+    return <Badge className={variant.className}>{variant.label}</Badge>;
+  };
+
+  return (
+    <div className="min-h-screen bg-black" data-testid="user-dashboard">
+      {/* Header */}
+      <header className="border-b border-white/10 bg-black/50 backdrop-blur-md sticky top-0 z-40">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+          <div className="flex justify-between items-center">
+            <h1 className="text-2xl font-bold text-white">Paneliniz</h1>
+            <div className="flex items-center gap-4">
+              <div className="glass px-4 py-2 rounded-lg flex items-center gap-2">
+                <Wallet className="w-5 h-5 text-red-500" />
+                <span className="text-white font-semibold" data-testid="user-balance">{user.balance.toFixed(2)} TL</span>
+              </div>
+              <Button 
+                data-testid="user-logout-btn"
+                onClick={logout}
+                variant="outline" 
+                size="sm"
+                className="border-white/20 text-white hover:bg-white/5"
+              >
+                <LogOut className="w-4 h-4 mr-2" />
+                Çıkış
+              </Button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <Tabs defaultValue="accounts" className="space-y-6">
+          <TabsList className="bg-white/5 border border-white/10">
+            <TabsTrigger data-testid="tab-accounts" value="accounts" className="data-[state=active]:bg-red-600 data-[state=active]:text-white">
+              <ShoppingCart className="w-4 h-4 mr-2" />
+              Hesap Satın Al
+            </TabsTrigger>
+            <TabsTrigger data-testid="tab-my-accounts" value="my-accounts" className="data-[state=active]:bg-red-600 data-[state=active]:text-white">
+              <FileText className="w-4 h-4 mr-2" />
+              Satın Aldıklarım
+            </TabsTrigger>
+            <TabsTrigger data-testid="tab-campaigns" value="campaigns" className="data-[state=active]:bg-red-600 data-[state=active]:text-white">
+              <TrendingUp className="w-4 h-4 mr-2" />
+              Reklamlarım
+            </TabsTrigger>
+            <TabsTrigger data-testid="tab-payments" value="payments" className="data-[state=active]:bg-red-600 data-[state=active]:text-white">
+              <DollarSign className="w-4 h-4 mr-2" />
+              Bakiye Yükle
+            </TabsTrigger>
+          </TabsList>
+
+          {/* Available Accounts */}
+          <TabsContent value="accounts" data-testid="accounts-tab-content">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {accounts.map((account) => (
+                <Card key={account.id} className="bg-white/5 border-white/10 text-white" data-testid={`available-account-${account.id}`}>
+                  <CardHeader>
+                    <CardTitle className="text-lg">Facebook Hesabı</CardTitle>
+                    <CardDescription className="text-gray-400">ID: {account.fb_id}</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-2 mb-4">
+                      <p className="text-sm text-gray-400">Email: {account.email}</p>
+                      <p className="text-2xl font-bold text-red-500">{account.price} TL</p>
+                    </div>
+                    <Button 
+                      data-testid={`purchase-btn-${account.id}`}
+                      onClick={() => purchaseAccount(account.id)}
+                      disabled={loading || user.balance < account.price}
+                      className="w-full bg-red-600 hover:bg-red-700 text-white"
+                    >
+                      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Satın Al'}
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+              {accounts.length === 0 && (
+                <div className="col-span-full text-center py-12 text-gray-400">
+                  Şu anda satışta hesap bulunmamaktadır.
+                </div>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Purchased Accounts */}
+          <TabsContent value="my-accounts" data-testid="my-accounts-tab-content">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {purchasedAccounts.map((account) => (
+                <Card key={account.id} className="bg-white/5 border-white/10 text-white" data-testid={`purchased-account-${account.id}`}>
+                  <CardHeader>
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <CardTitle className="text-lg">Facebook Hesabı</CardTitle>
+                        <CardDescription className="text-gray-400">ID: {account.fb_id}</CardDescription>
+                      </div>
+                      <Button 
+                        data-testid={`create-ad-btn-${account.id}`}
+                        onClick={() => { setSelectedAccount(account); setShowAdModal(true); }}
+                        size="sm"
+                        className="bg-red-600 hover:bg-red-700 text-white"
+                      >
+                        Oto Reklam Gir
+                      </Button>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="space-y-2">
+                      <div className="flex justify-between text-sm">
+                        <span className="text-gray-400">Email:</span>
+                        <span className="font-mono">{account.email}</span>
+                      </div>
+                      <div className="flex justify-between text-sm">
+                        <span className="text-gray-400">Şifre:</span>
+                        <span className="font-mono">{account.password}</span>
+                      </div>
+                      <div className="text-sm">
+                        <span className="text-gray-400">Cookie:</span>
+                        <pre className="mt-1 p-2 bg-black/50 rounded text-xs overflow-x-auto">{account.cookie}</pre>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+              {purchasedAccounts.length === 0 && (
+                <div className="col-span-full text-center py-12 text-gray-400">
+                  Henüz hesap satın almadınız.
+                </div>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Campaigns */}
+          <TabsContent value="campaigns" data-testid="campaigns-tab-content">
+            <div className="space-y-4">
+              {campaigns.map((campaign) => (
+                <Card key={campaign.id} className="bg-white/5 border-white/10 text-white" data-testid={`campaign-${campaign.id}`}>
+                  <CardHeader>
+                    <div className="flex justify-between items-start">
+                      <div>
+                        <CardTitle className="text-lg">{campaign.ad_title}</CardTitle>
+                        <CardDescription className="text-gray-400 capitalize">{campaign.campaign_type} Reklamı</CardDescription>
+                      </div>
+                      {getStatusBadge(campaign.status)}
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <p className="text-sm text-gray-400">Bütçe</p>
+                        <p className="text-lg font-semibold">{campaign.budget} TL</p>
+                      </div>
+                      <div>
+                        <p className="text-sm text-gray-400">Hedef Kitle</p>
+                        <p className="text-sm">{campaign.target_audience}</p>
+                      </div>
+                      <div className="col-span-2">
+                        <p className="text-sm text-gray-400 mb-1">Açıklama</p>
+                        <p className="text-sm">{campaign.ad_description}</p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+              {campaigns.length === 0 && (
+                <div className="text-center py-12 text-gray-400">
+                  Henüz reklam talebiniz bulunmamaktadır.
+                </div>
+              )}
+            </div>
+          </TabsContent>
+
+          {/* Payments */}
+          <TabsContent value="payments" data-testid="payments-tab-content">
+            <div className="grid lg:grid-cols-2 gap-6">
+              {/* Payment Form */}
+              <Card className="bg-white/5 border-white/10 text-white">
+                <CardHeader>
+                  <CardTitle>Bakiye Yükle</CardTitle>
+                  <CardDescription className="text-gray-400">USDT ile bakiye yükleyin (Minimum 50 USDT)</CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {paymentSettings && (
+                    <>
+                      {paymentSettings.usdt_qr_code_url && (
+                        <div className="bg-white p-4 rounded-lg">
+                          <img src={paymentSettings.usdt_qr_code_url} alt="QR Code" className="w-48 h-48 mx-auto" />
+                        </div>
+                      )}
+                      {paymentSettings.usdt_wallet_address && (
+                        <div>
+                          <Label className="text-gray-400">Cüzdan Adresi</Label>
+                          <div className="mt-2 p-3 bg-black/50 rounded border border-white/10">
+                            <code className="text-sm break-all">{paymentSettings.usdt_wallet_address}</code>
+                          </div>
+                        </div>
+                      )}
+                      <div>
+                        <Label className="text-gray-400">Güncel Kur: 1 USDT = {paymentSettings.usdt_try_rate?.toFixed(2)} TL</Label>
+                      </div>
+                      <div>
+                        <Label>Göndereceğiniz USDT Miktarı</Label>
+                        <Input
+                          data-testid="payment-amount-input"
+                          type="number"
+                          min="50"
+                          step="0.01"
+                          value={paymentAmount}
+                          onChange={(e) => setPaymentAmount(e.target.value)}
+                          className="bg-white/5 border-white/20 text-white mt-2"
+                          placeholder="Minimum 50 USDT"
+                        />
+                        {paymentAmount && parseFloat(paymentAmount) >= 50 && (
+                          <p className="text-sm text-gray-400 mt-2">
+                            Tahmini Bakiye: {(parseFloat(paymentAmount) * paymentSettings.usdt_try_rate).toFixed(2)} TL
+                          </p>
+                        )}
+                      </div>
+                      <div className="p-3 bg-yellow-500/10 border border-yellow-500/30 rounded text-sm text-yellow-500">
+                        ⚠️ Minimum 50 USDT yükleme yapabilirsiniz
+                      </div>
+                      <Button 
+                        data-testid="payment-submit-btn"
+                        onClick={createPaymentRequest}
+                        disabled={loading || !paymentAmount || parseFloat(paymentAmount) < 50}
+                        className="w-full bg-red-600 hover:bg-red-700 text-white"
+                      >
+                        {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+                        Ödeme Yaptım
+                      </Button>
+                    </>
+                  )}
+                </CardContent>
+              </Card>
+
+              {/* Payment History */}
+              <Card className="bg-white/5 border-white/10 text-white">
+                <CardHeader>
+                  <CardTitle>Ödeme Taleplerim</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-3">
+                    {paymentRequests.map((request) => (
+                      <div key={request.id} className="p-4 bg-black/50 rounded-lg border border-white/10" data-testid={`payment-request-${request.id}`}>
+                        <div className="flex justify-between items-start mb-2">
+                          <div>
+                            <p className="font-semibold">{request.amount_usdt} USDT</p>
+                            <p className="text-sm text-gray-400">{request.amount_tl.toFixed(2)} TL</p>
+                          </div>
+                          {getStatusBadge(request.status)}
+                        </div>
+                        <p className="text-xs text-gray-500">
+                          {new Date(request.created_at).toLocaleString('tr-TR')}
+                        </p>
+                      </div>
+                    ))}
+                    {paymentRequests.length === 0 && (
+                      <p className="text-center py-8 text-gray-400">Henüz ödeme talebiniz yok</p>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          </TabsContent>
+        </Tabs>
+      </div>
+
+      {/* Ad Campaign Modal */}
+      <Dialog open={showAdModal} onOpenChange={setShowAdModal}>
+        <DialogContent className="bg-black border border-white/20 text-white max-w-2xl" data-testid="ad-campaign-dialog">
+          <DialogHeader>
+            <DialogTitle className="text-2xl font-bold">Reklam Oluştur</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 mt-4">
+            <div>
+              <Label>Reklam Türü</Label>
+              <Select value={adForm.campaign_type} onValueChange={(value) => setAdForm({ ...adForm, campaign_type: value })}>
+                <SelectTrigger data-testid="ad-type-select" className="bg-white/5 border-white/20 text-white mt-2">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent className="bg-black border-white/20">
+                  <SelectItem value="website">Website Reklamı</SelectItem>
+                  <SelectItem value="whatsapp">WhatsApp Reklamı</SelectItem>
+                  <SelectItem value="lead">Potansiyel Müşteri Reklamı</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {adForm.campaign_type === 'website' && (
+              <div>
+                <Label>Hedef URL</Label>
+                <Input
+                  data-testid="ad-target-url-input"
+                  type="url"
+                  value={adForm.target_url}
+                  onChange={(e) => setAdForm({ ...adForm, target_url: e.target.value })}
+                  className="bg-white/5 border-white/20 text-white mt-2"
+                  placeholder="https://"
+                />
+              </div>
+            )}
+
+            {adForm.campaign_type === 'whatsapp' && (
+              <div>
+                <Label>WhatsApp Numarası</Label>
+                <Input
+                  data-testid="ad-whatsapp-input"
+                  type="tel"
+                  value={adForm.whatsapp_number}
+                  onChange={(e) => setAdForm({ ...adForm, whatsapp_number: e.target.value })}
+                  className="bg-white/5 border-white/20 text-white mt-2"
+                  placeholder="+90..."
+                />
+              </div>
+            )}
+
+            <div>
+              <Label>Reklam Başlığı</Label>
+              <Input
+                data-testid="ad-title-input"
+                value={adForm.ad_title}
+                onChange={(e) => setAdForm({ ...adForm, ad_title: e.target.value })}
+                className="bg-white/5 border-white/20 text-white mt-2"
+              />
+            </div>
+
+            <div>
+              <Label>Reklam Açıklaması</Label>
+              <Textarea
+                data-testid="ad-description-input"
+                value={adForm.ad_description}
+                onChange={(e) => setAdForm({ ...adForm, ad_description: e.target.value })}
+                className="bg-white/5 border-white/20 text-white mt-2"
+                rows={3}
+              />
+            </div>
+
+            <div>
+              <Label>Hedef Kitle</Label>
+              <Input
+                data-testid="ad-audience-input"
+                value={adForm.target_audience}
+                onChange={(e) => setAdForm({ ...adForm, target_audience: e.target.value })}
+                className="bg-white/5 border-white/20 text-white mt-2"
+                placeholder="Yaş, cinsiyet, lokasyon vb."
+              />
+            </div>
+
+            <div>
+              <Label>Bütçe (TL)</Label>
+              <Input
+                data-testid="ad-budget-input"
+                type="number"
+                min="0"
+                step="0.01"
+                value={adForm.budget}
+                onChange={(e) => setAdForm({ ...adForm, budget: e.target.value })}
+                className="bg-white/5 border-white/20 text-white mt-2"
+              />
+              <p className="text-sm text-gray-400 mt-1">Mevcut Bakiye: {user.balance.toFixed(2)} TL</p>
+            </div>
+
+            <Button 
+              data-testid="ad-submit-btn"
+              onClick={createAdCampaign}
+              disabled={loading || !adForm.budget || parseFloat(adForm.budget) > user.balance}
+              className="w-full bg-red-600 hover:bg-red-700 text-white"
+            >
+              {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+              Reklam Talebi Oluştur
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};
+
+export default UserDashboard;
